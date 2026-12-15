@@ -995,6 +995,10 @@ type CreateVolumeRequest struct {
 	// Name Name of the volume: at most 30 lowercase letters, digits, and underscores. Required.
 	Name *string `json:"name,omitempty"`
 
+	// PreferHostFeatures Prefer eligible hosts reporting all these features for this create only.
+	// If any feature is not enabled for the organization, the preference is ignored.
+	PreferHostFeatures []string `json:"prefer_host_features,omitempty"`
+
 	// Region Region to create the volume in. Accepts the same values as the `region` of Create
 	// Machine. When forking, defaults to the source volume's region; otherwise defaults to the
 	// region of the API server handling the request.
@@ -1202,10 +1206,12 @@ type ListAppsResponse struct {
 	// Cursors expire 30 minutes after the first page was requested.
 	NextCursor *string `json:"next_cursor,omitempty"`
 
-	// TotalApps The number of matching apps across all pages. Organization-wide listings
-	// retain the first page's count; scoped listings recount using the current
-	// token's permissions. Snapshot bounds exclude newer apps, and replication
-	// lag or deletion during traversal can make totals differ from rows seen.
+	// TotalApps The number of matching apps across all pages. With an organization-wide
+	// token, it is counted when the first page is requested and not updated
+	// afterwards, so it excludes apps created later and includes apps deleted
+	// while paginating. With an app-scoped token, such as a deploy token, it is
+	// recounted on each page and includes only the apps the token can read.
+	// Either way, it may differ slightly from the number of apps returned.
 	TotalApps *int `json:"total_apps,omitempty"`
 }
 
@@ -1492,6 +1498,9 @@ type Volume struct {
 
 	// Name Name of the volume. Several volumes of an app can share a name.
 	Name *string `json:"name,omitempty"`
+
+	// PreferredHostFeaturesMatched Set on create when an authorized host preference was evaluated.
+	PreferredHostFeaturesMatched *bool `json:"preferred_host_features_matched,omitempty"`
 
 	// Region Code of the region the volume is in.
 	Region *string `json:"region,omitempty"`
@@ -1799,14 +1808,11 @@ type FlyHTTPResponseOptions struct {
 
 // FlyMachineCacheDrive defines model for fly.MachineCacheDrive.
 type FlyMachineCacheDrive struct {
-	// Path Optional absolute guest mount path. When set, the device is formatted as ext4.
-	// Without a path, the device retains legacy raw block behavior. Contents survive
-	// same-host restarts and path changes, but are discarded on size or mode changes,
-	// relocation, recovery on another host, and cloning.
+	// Path Absolute path in the Machine at which to mount the cache disk.
 	Path *string `json:"path,omitempty"`
 
-	// SizeMb Fixed size of the Machine-owned cache drive in MiB. At most 51200.
-	// With a path, at least 16 MiB is required; without a path, 0 disables the device.
+	// SizeMb Size of the cache disk in MiB. Between 16 and 51200.
+	// Changing the size discards the disk's contents.
 	SizeMb *int `json:"size_mb,omitempty"`
 }
 
@@ -1830,7 +1836,7 @@ type FlyMachineCheck struct {
 	// Path For http checks, the path to send the request to
 	Path *string `json:"path,omitempty"`
 
-	// Port The port to connect to, often the same as internal_port
+	// Port The port to connect to. Required for top-level checks
 	Port *int `json:"port,omitempty"`
 
 	// Protocol For http checks, whether to use http or https
@@ -1857,8 +1863,9 @@ type FlyMachineConfig struct {
 	// AutoDestroy Optional boolean telling the Machine to destroy itself once it’s complete (default false)
 	AutoDestroy *bool `json:"auto_destroy,omitempty"`
 
-	// CacheDrive Beta: a cache drive attached to the Machine. This field may be removed in the future
-	CacheDrive *FlyMachineCacheDrive `json:"cache_drive,omitempty"`
+	// CacheDisk Semi-durable cache disk attached to the Machine. Contents generally survive Machine stops, restarts, and updates,
+	// but durability is not guaranteed. Expect Machines to start with an empty cache disk at any time
+	CacheDisk *FlyMachineCacheDrive `json:"cache_disk,omitempty"`
 
 	// Checks An optional object that defines one or more named top-level checks. The key for each check is the check name.
 	Checks map[string]FlyMachineCheck `json:"checks,omitempty"`
@@ -2225,7 +2232,7 @@ type FlyMachineServiceCheck struct {
 	// Path For http checks, the path to send the request to
 	Path *string `json:"path,omitempty"`
 
-	// Port The port to connect to, often the same as internal_port
+	// Port The port to connect to. Defaults to the service's internal_port
 	Port *int `json:"port,omitempty"`
 
 	// Protocol For http checks, whether to use http or https
@@ -2408,6 +2415,12 @@ type AppsListParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// AppsCreateParams defines parameters for AppsCreate.
+type AppsCreateParams struct {
+	// IdempotencyKey Makes a retry safe. Same as idempotency_key in the request body; if both are sent, they must match. The value may be quoted.
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
+
 // AppCertificatesListParams defines parameters for AppCertificatesList.
 type AppCertificatesListParams struct {
 	// Filter Hostname filter (substring match)
@@ -2431,7 +2444,7 @@ type MachinesListParams struct {
 	// Region Region filter
 	Region *string `form:"region,omitempty" json:"region,omitempty"`
 
-	// State comma separated list of states to filter (created, started, stopped, suspended)
+	// State Comma separated list of states to filter, such as started,stopped,suspended,archived. Any Machine state is accepted.
 	State *string `form:"state,omitempty" json:"state,omitempty"`
 
 	// Summary Only return summary info about machines (omit config, checks, events, host_status, nonce, etc.)
@@ -2640,7 +2653,7 @@ type ClientInterface interface {
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /v1/apps (the `AppsCreate` operationId).
-	AppsCreateWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	AppsCreateWithBody(ctx context.Context, params *AppsCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AppsCreate Create App
 	//
@@ -2649,7 +2662,7 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /v1/apps (the `AppsCreate` operationId).
-	AppsCreate(ctx context.Context, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	AppsCreate(ctx context.Context, params *AppsCreateParams, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AppsDelete Destroy App
 	//
@@ -2982,8 +2995,8 @@ func (c *Client) AppsList(ctx context.Context, params *AppsListParams, reqEditor
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /v1/apps (the `AppsCreate` operationId).
-func (c *Client) AppsCreateWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAppsCreateRequestWithBody(c.Server, contentType, body)
+func (c *Client) AppsCreateWithBody(ctx context.Context, params *AppsCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsCreateRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3001,8 +3014,8 @@ func (c *Client) AppsCreateWithBody(ctx context.Context, contentType string, bod
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /v1/apps (the `AppsCreate` operationId).
-func (c *Client) AppsCreate(ctx context.Context, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAppsCreateRequest(c.Server, body)
+func (c *Client) AppsCreate(ctx context.Context, params *AppsCreateParams, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsCreateRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3806,18 +3819,18 @@ func NewAppsListRequest(server string, params *AppsListParams) (*http.Request, e
 }
 
 // NewAppsCreateRequest calls the generic AppsCreate builder with application/json body
-func NewAppsCreateRequest(server string, body AppsCreateJSONRequestBody) (*http.Request, error) {
+func NewAppsCreateRequest(server string, params *AppsCreateParams, body AppsCreateJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewAppsCreateRequestWithBody(server, "application/json", bodyReader)
+	return NewAppsCreateRequestWithBody(server, params, "application/json", bodyReader)
 }
 
 // NewAppsCreateRequestWithBody constructs an http.Request for the AppsCreate method, with any body, and a specified content type
-func NewAppsCreateRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+func NewAppsCreateRequestWithBody(server string, params *AppsCreateParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -3841,6 +3854,21 @@ func NewAppsCreateRequestWithBody(server string, contentType string, body io.Rea
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
 
 	return req, nil
 }
@@ -5647,7 +5675,7 @@ type ClientWithResponsesInterface interface {
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /v1/apps (the `AppsCreate` operationId).
-	AppsCreateWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
+	AppsCreateWithBodyWithResponse(ctx context.Context, params *AppsCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
 
 	// AppsCreateWithResponse Create App
 	//
@@ -5656,7 +5684,7 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /v1/apps (the `AppsCreate` operationId).
-	AppsCreateWithResponse(ctx context.Context, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
+	AppsCreateWithResponse(ctx context.Context, params *AppsCreateParams, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error)
 
 	// AppsDeleteWithResponse Destroy App
 	//
@@ -7486,8 +7514,8 @@ func (c *ClientWithResponses) AppsListWithResponse(ctx context.Context, params *
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /v1/apps (the `AppsCreate` operationId).
-func (c *ClientWithResponses) AppsCreateWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error) {
-	rsp, err := c.AppsCreateWithBody(ctx, contentType, body, reqEditors...)
+func (c *ClientWithResponses) AppsCreateWithBodyWithResponse(ctx context.Context, params *AppsCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error) {
+	rsp, err := c.AppsCreateWithBody(ctx, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -7501,8 +7529,8 @@ func (c *ClientWithResponses) AppsCreateWithBodyWithResponse(ctx context.Context
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /v1/apps (the `AppsCreate` operationId).
-func (c *ClientWithResponses) AppsCreateWithResponse(ctx context.Context, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error) {
-	rsp, err := c.AppsCreate(ctx, body, reqEditors...)
+func (c *ClientWithResponses) AppsCreateWithResponse(ctx context.Context, params *AppsCreateParams, body AppsCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateResponse, error) {
+	rsp, err := c.AppsCreate(ctx, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

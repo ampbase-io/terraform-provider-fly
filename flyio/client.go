@@ -206,7 +206,11 @@ func (c *Client) CreateApp(ctx context.Context, input CreateAppInput) error {
 		body.Network = &input.Network
 	}
 	_, err := retryFlyAPI(ctx, func() (struct{}, bool, error) {
-		resp, err := c.gen.AppsCreate(ctx, body)
+		// No Idempotency-Key: it guards against a duplicate from a
+		// nameless create, and every create here carries a name, which Fly
+		// holds globally unique. A retry whose first attempt landed gets 422
+		// name_taken, handled below, so a key would change no outcome.
+		resp, err := c.gen.AppsCreate(ctx, nil, body)
 		if err != nil {
 			return struct{}{}, false, err
 		}
