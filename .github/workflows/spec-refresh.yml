@@ -32,33 +32,67 @@ jobs:
         run: |
           go run ./hack/spec
           go generate ./...
-          go build ./...
+      # An upstream change to an operation the provider calls breaks the
+      # build, and that diff is the one a person most needs to see. So a
+      # failed build still opens the PR, and the last step fails the run.
+      - name: Build
+        id: build
+        continue-on-error: true
+        run: go build ./...
       - name: Open or update the PR, then run ci on its branch
         # gh is GitHub's own and preinstalled on the runner, so this needs no
         # third-party action holding contents: write. The branch is the bot's
-        # to force-push; the PR is created once and the push updates it.
+        # to force-push until someone else commits to it; the PR is created
+        # once and the push updates it.
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ steps.build.outcome }}
+          BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
           if [ -z "$(git status --porcelain)" ]; then
             echo "upstream unchanged"
             exit 0
           fi
+          # A fix for a broken build lands on the open PR's branch, so a
+          # force-push would erase it: once its tip is anyone else's commit,
+          # leave it alone. The bot's own push is always one commit, so the
+          # tip alone decides. A merged or closed PR's branch is fair game.
+          open="$(gh pr list --head spec-refresh --state open --json number --jq length)"
+          if [ "$open" != "0" ] &&
+             git fetch --quiet --depth=1 origin spec-refresh &&
+             [ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT_EMAIL" ]; then
+            echo "::warning::the spec-refresh PR has commits from someone else; not pushing over them"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "$BOT_EMAIL"
           git switch -C spec-refresh
           git add -A
           git commit -m "machines: refresh the Machines API spec"
           git push --force origin spec-refresh
-          if [ "$(gh pr list --head spec-refresh --state open --json number --jq length)" = "0" ]; then
+          if [ "$open" = "0" ]; then
+            note=""
+            if [ "$BUILD" != "success" ]; then
+              note="**The regenerated client does not build.** Fly changed an
+          operation the provider calls; fix the call sites on this branch.
+          This workflow stops pushing here once the branch has a commit of
+          anyone else's."
+            fi
             gh pr create --base main --head spec-refresh \
               --title "machines: refresh the Machines API spec" \
-              --body "$(cat <<'BODY'
-          Automated refresh of `flyio/machines/fly-machines.openapi3.json`
+              --body "$(cat <<BODY
+          Automated refresh of \`flyio/machines/fly-machines.openapi3.json\`
           from https://docs.machines.dev/openapi.json, with the client and
-          docs regenerated. Review the `gen.go` diff for shape changes on
+          docs regenerated. Review the \`gen.go\` diff for shape changes on
           the types the resources use before merging.
+
+          $note
           BODY
           )"
           fi
           gh workflow run ci.yml --ref spec-refresh
+      - name: Fail the run if the regenerated client does not build
+        if: steps.build.outcome != 'success'
+        run: |
+          echo "::error::the regenerated client does not build; see the spec-refresh PR"
+          exit 1
