@@ -42,6 +42,9 @@ func TestCreateApp(t *testing.T) {
 		if _, ok := body["network"]; ok {
 			t.Errorf("network present in body, want omitted: %q", body["network"])
 		}
+		if got := r.Header.Get("Idempotency-Key"); got != "" {
+			t.Errorf("Idempotency-Key = %q, want none", got)
+		}
 		w.WriteHeader(http.StatusCreated)
 	}))
 	defer srv.Close()
