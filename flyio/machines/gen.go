@@ -148,6 +148,30 @@ func (e IPAssignmentType) Valid() bool {
 	}
 }
 
+// Defines values for IssuedCertificateKeyType.
+const (
+	IssuedCertificateKeyTypeEcdsaP256 IssuedCertificateKeyType = "ecdsa-p256"
+	IssuedCertificateKeyTypeEcdsaP384 IssuedCertificateKeyType = "ecdsa-p384"
+	IssuedCertificateKeyTypeRsa2048   IssuedCertificateKeyType = "rsa-2048"
+	IssuedCertificateKeyTypeRsa3072   IssuedCertificateKeyType = "rsa-3072"
+)
+
+// Valid indicates whether the value is a known member of the IssuedCertificateKeyType enum.
+func (e IssuedCertificateKeyType) Valid() bool {
+	switch e {
+	case IssuedCertificateKeyTypeEcdsaP256:
+		return true
+	case IssuedCertificateKeyTypeEcdsaP384:
+		return true
+	case IssuedCertificateKeyTypeRsa2048:
+		return true
+	case IssuedCertificateKeyTypeRsa3072:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IssuedCertificateType.
 const (
 	Ecdsa IssuedCertificateType = "ecdsa"
@@ -253,6 +277,30 @@ func (e VolumeType) Valid() bool {
 	case Cache:
 		return true
 	case Local:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateAcmeCertificateRequestKeyTypes.
+const (
+	CreateAcmeCertificateRequestKeyTypesEcdsaP256 CreateAcmeCertificateRequestKeyTypes = "ecdsa-p256"
+	CreateAcmeCertificateRequestKeyTypesEcdsaP384 CreateAcmeCertificateRequestKeyTypes = "ecdsa-p384"
+	CreateAcmeCertificateRequestKeyTypesRsa2048   CreateAcmeCertificateRequestKeyTypes = "rsa-2048"
+	CreateAcmeCertificateRequestKeyTypesRsa3072   CreateAcmeCertificateRequestKeyTypes = "rsa-3072"
+)
+
+// Valid indicates whether the value is a known member of the CreateAcmeCertificateRequestKeyTypes enum.
+func (e CreateAcmeCertificateRequestKeyTypes) Valid() bool {
+	switch e {
+	case CreateAcmeCertificateRequestKeyTypesEcdsaP256:
+		return true
+	case CreateAcmeCertificateRequestKeyTypesEcdsaP384:
+		return true
+	case CreateAcmeCertificateRequestKeyTypesRsa2048:
+		return true
+	case CreateAcmeCertificateRequestKeyTypesRsa3072:
 		return true
 	default:
 		return false
@@ -729,6 +777,10 @@ type CertificateCheckResponse struct {
 	// Hostname The hostname the certificate is for. May start with `*.` for a wildcard certificate.
 	Hostname *string `json:"hostname,omitempty"`
 
+	// KeyTypes Key types of the hostname's Fly.io-issued certificates: those set with key_types, or
+	// `ecdsa-p256` and `rsa-2048` when none were.
+	KeyTypes []string `json:"key_types,omitempty"`
+
 	// RateLimitedUntil If Let's Encrypt is rate-limiting certificate requests for the hostname, when that ends.
 	RateLimitedUntil *string `json:"rate_limited_until,omitempty"`
 
@@ -762,6 +814,10 @@ type CertificateDetail struct {
 
 	// Hostname The hostname the certificate is for. May start with `*.` for a wildcard certificate.
 	Hostname *string `json:"hostname,omitempty"`
+
+	// KeyTypes Key types of the hostname's Fly.io-issued certificates: those set with key_types, or
+	// `ecdsa-p256` and `rsa-2048` when none were.
+	KeyTypes []string `json:"key_types,omitempty"`
 
 	// RateLimitedUntil If Let's Encrypt is rate-limiting certificate requests for the hostname, when that ends.
 	RateLimitedUntil *string `json:"rate_limited_until,omitempty"`
@@ -837,6 +893,10 @@ type CertificateSummary struct {
 
 	// Hostname The hostname the certificate is for. May start with `*.` for a wildcard certificate.
 	Hostname *string `json:"hostname,omitempty"`
+
+	// KeyTypes Key types of the hostname's Fly.io-issued certificates: those set with key_types, or
+	// `ecdsa-p256` and `rsa-2048` when none were.
+	KeyTypes []string `json:"key_types,omitempty"`
 
 	// OwnershipTxtConfigured Whether the `_fly-ownership` TXT record is set up.
 	OwnershipTxtConfigured *bool `json:"ownership_txt_configured,omitempty"`
@@ -946,8 +1006,8 @@ type CreateMachineRequest struct {
 	// `config`. If omitted, the app's current secrets version is looked up for you.
 	MinSecretsVersion *int `json:"min_secrets_version,omitempty"`
 
-	// Name Name for this Machine. If omitted, one is generated for you. Names are not required to be
-	// unique.
+	// Name Unique name for this Machine within the app. If omitted, one is generated for you. Names of
+	// destroyed Machines can be reused. Uniqueness is enforced on a best-effort basis.
 	Name *string `json:"name,omitempty"`
 
 	// Region The region to create the Machine in, such as `iad`. Also accepts a comma-separated list
@@ -1190,9 +1250,15 @@ type IssuedCertificate struct {
 	// ExpiresAt When the certificate expires.
 	ExpiresAt *string `json:"expires_at,omitempty"`
 
+	// KeyType Key type and size of the certificate, such as `ecdsa-p384`. Null if not recognised.
+	KeyType *IssuedCertificateKeyType `json:"key_type,omitempty"`
+
 	// Type Key type of the certificate.
 	Type *IssuedCertificateType `json:"type,omitempty"`
 }
+
+// IssuedCertificateKeyType Key type and size of the certificate, such as `ecdsa-p384`. Null if not recognised.
+type IssuedCertificateKeyType string
 
 // IssuedCertificateType Key type of the certificate.
 type IssuedCertificateType string
@@ -1268,8 +1334,8 @@ type Machine struct {
 	// was requested and a lease is held.
 	Lease *StrippedLease `json:"lease,omitempty"`
 
-	// Name Name of the Machine. Generated when not provided at creation. Names are not required
-	// to be unique.
+	// Name Name of the Machine, unique among non-destroyed Machines in the app (enforced on a
+	// best-effort basis). Generated when not provided at creation.
 	Name *string `json:"name,omitempty"`
 
 	// Nonce Nonce of the lease acquired on the Machine at creation. Only returned when creating a
@@ -1581,7 +1647,15 @@ type CreateAcmeCertificateRequest struct {
 	// Hostname Hostname to request certificates for, such as `example.com` or `*.example.com`.
 	// Required. Hostnames under `fly.dev` are not allowed.
 	Hostname *string `json:"hostname,omitempty"`
+
+	// KeyTypes Key types for the Fly.io-issued certificates, at most one per certificate type (`ecdsa`,
+	// `rsa`). Only the listed types get a certificate; without an RSA certificate, clients that
+	// don't support ECDSA can't connect. Optional; the default is `ecdsa-p256` and `rsa-2048`.
+	KeyTypes []CreateAcmeCertificateRequestKeyTypes `json:"key_types,omitempty"`
 }
+
+// CreateAcmeCertificateRequestKeyTypes defines model for CreateAcmeCertificateRequest.KeyTypes.
+type CreateAcmeCertificateRequestKeyTypes string
 
 // FlyContainerConfig defines model for fly.ContainerConfig.
 type FlyContainerConfig struct {
