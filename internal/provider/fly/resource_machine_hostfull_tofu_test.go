@@ -422,6 +422,7 @@ type tofuFly struct {
 type tofuFlyMachine struct {
 	id, name, slot, image, instance string
 	metadata                        map[string]string
+	rootfs                          string // as last sent; empty when the field was left out
 }
 
 func newTofuFly(t *testing.T) *tofuFly {
@@ -480,6 +481,7 @@ type tofuFlyConfig struct {
 		Image    string            `json:"image"`
 		Env      map[string]string `json:"env"`
 		Metadata map[string]string `json:"metadata"`
+		Rootfs   json.RawMessage   `json:"rootfs"`
 	} `json:"config"`
 }
 
@@ -513,6 +515,7 @@ func (f *tofuFly) handle(w http.ResponseWriter, r *http.Request) {
 		m := &tofuFlyMachine{
 			id: fmt.Sprintf("m-%d", f.next), name: body.Name, slot: body.Config.Env["SLOT"],
 			image: body.Config.Image, instance: fmt.Sprintf("i-%d", f.next), metadata: body.Config.Metadata,
+			rootfs: string(body.Config.Rootfs),
 		}
 		f.machines[m.id] = m
 		writeJSON(w, http.StatusOK, m.wire())
@@ -574,6 +577,7 @@ func (f *tofuFly) machine(w http.ResponseWriter, r *http.Request, id string, act
 		f.next++
 		m.image = body.Config.Image
 		m.metadata = body.Config.Metadata
+		m.rootfs = string(body.Config.Rootfs)
 		m.instance = fmt.Sprintf("i-%d", f.next)
 		writeJSON(w, http.StatusOK, m.wire())
 	default:

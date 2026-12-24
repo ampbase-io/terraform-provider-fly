@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -140,6 +141,7 @@ type machineResourceModel struct {
 	Mount             []mountModel        `tfsdk:"mount"`
 	Restart           *restartModel       `tfsdk:"restart"`
 	StopConfig        *stopConfigModel    `tfsdk:"stop_config"`
+	Rootfs            *rootfsModel        `tfsdk:"rootfs"`
 	Container         []containerModel    `tfsdk:"container"`
 	Metrics           *metricsModel       `tfsdk:"metrics"`
 	Check             []machineCheckModel `tfsdk:"check"`
@@ -177,6 +179,15 @@ type restartModel struct {
 type stopConfigModel struct {
 	Signal  types.String `tfsdk:"signal"`
 	Timeout types.String `tfsdk:"timeout"`
+}
+
+// rootfsModel is written and never read back, like restart and stop_config.
+// Fly marks the field beta: if the API began to ignore it, a refresh from the
+// live config would plan an update, and so a restart, of every machine that
+// sets it, on every apply.
+type rootfsModel struct {
+	SizeGB  types.Int64  `tfsdk:"size_gb"`
+	Persist types.String `tfsdk:"persist"`
 }
 
 type serviceModel struct {
@@ -680,6 +691,25 @@ func (r *machineResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 						Optional:    true,
 						Validators: []validator.String{
 							stringvalidator.RegexMatches(regexp.MustCompile(`^[0-9]+(s|m)$`), "a duration in seconds or minutes, such as \"30s\" or \"5m\""),
+						},
+					},
+				},
+			},
+			"rootfs": schema.SingleNestedBlock{
+				Description: "The machine's root filesystem: its size, and whether what is written to it outlives a restart or an update. Fly marks this field as beta and may remove it. The provider does not read it back, so a machine whose setting Fly ignored shows no drift. A machine that is replaced starts with an empty root filesystem whatever `persist` says, so keep nothing here that cannot be rebuilt.",
+				Attributes: map[string]schema.Attribute{
+					"size_gb": schema.Int64Attribute{
+						Description: "Size of the root filesystem in GB. Fly caps it at 50, and uses its own default when unset. A new size takes effect only when the filesystem is remade, which an update to `persist = \"always\"` never does: to resize an existing machine, first apply the size with \"restart\", which empties the disk, then switch to \"always\".",
+						Optional:    true,
+						Validators: []validator.Int64{
+							int64validator.AtLeast(1),
+						},
+					},
+					"persist": schema.StringAttribute{
+						Description: "When writes to the root filesystem are kept: \"never\" (Fly's default) resets it on every start, \"restart\" keeps it across stops and restarts and resets it on an update, \"always\" also keeps it across updates.",
+						Optional:    true,
+						Validators: []validator.String{
+							stringvalidator.OneOf("never", "restart", "always"),
 						},
 					},
 				},
@@ -1626,6 +1656,7 @@ func buildCreateMachineInput(plan *machineResourceModel) flyio.CreateMachineInpu
 	input.Config.Mounts = buildMounts(plan.Mount)
 	input.Config.Restart = buildRestart(plan.Restart)
 	input.Config.StopConfig = buildStopConfig(plan.StopConfig)
+	input.Config.Rootfs = buildRootfs(plan.Rootfs)
 	input.Config.Containers = buildContainers(plan.Container)
 	input.Config.Metrics = buildMetrics(plan.Metrics)
 	input.Config.Checks = buildChecks(plan.Check)
@@ -1674,6 +1705,7 @@ func buildUpdateMachineInput(plan *machineResourceModel) machines.UpdateMachineR
 	req.Config.Mounts = buildMounts(plan.Mount)
 	req.Config.Restart = buildRestart(plan.Restart)
 	req.Config.StopConfig = buildStopConfig(plan.StopConfig)
+	req.Config.Rootfs = buildRootfs(plan.Rootfs)
 	req.Config.Containers = buildContainers(plan.Container)
 	req.Config.Metrics = buildMetrics(plan.Metrics)
 	req.Config.Checks = buildChecks(plan.Check)
@@ -2234,6 +2266,20 @@ func buildStopConfig(m *stopConfigModel) *machines.FlyStopConfig {
 		out.Timeout = new(m.Timeout.ValueString())
 	}
 	if out.Signal == nil && out.Timeout == nil {
+		return nil
+	}
+	return out
+}
+
+func buildRootfs(m *rootfsModel) *machines.FlyMachineRootfs {
+	if m == nil {
+		return nil
+	}
+	out := &machines.FlyMachineRootfs{
+		SizeGb:  intPtr(m.SizeGB),
+		Persist: enumPtr[machines.FlyMachineRootfsPersist](m.Persist),
+	}
+	if out.SizeGb == nil && out.Persist == nil {
 		return nil
 	}
 	return out

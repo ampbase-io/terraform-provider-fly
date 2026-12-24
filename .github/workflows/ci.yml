@@ -31,6 +31,7 @@ jobs:
   # honoured only on a changed path, a refused create-before-destroy
   # restoring the old object. These tests skip without a tofu binary, so this
   # is the only job that runs them, on the OpenTofu ampbase's runner pins.
+  # The rootfs block's plans over existing state run here for the same reason.
   real-tofu:
     runs-on: ubuntu-latest
     steps:
@@ -44,12 +45,14 @@ jobs:
           tofu_wrapper: false
       # A green run that skipped them would prove nothing: fail on any skip,
       # so a test added under the prefix is held without listing it here.
-      - name: host-full replace against real tofu
+      - name: machine plans against real tofu
         run: |
           set -euo pipefail
-          TOFU_BINARY="$(command -v tofu)" go test ./internal/provider/fly/ -run 'TestMachineHostFull_' -count=1 -v | tee "$RUNNER_TEMP/out"
+          TOFU_BINARY="$(command -v tofu)" go test ./internal/provider/fly/ -run 'TestMachineHostFull_|TestMachineRootfs_' -count=1 -v | tee "$RUNNER_TEMP/out"
           if grep -q -- '--- SKIP' "$RUNNER_TEMP/out"; then echo "::error::a real-tofu test skipped" >&2; exit 1; fi
-          grep -q -- '--- PASS: TestMachineHostFull_' "$RUNNER_TEMP/out" || { echo "::error::no real-tofu test ran" >&2; exit 1; }
+          for prefix in TestMachineHostFull_ TestMachineRootfs_; do
+            grep -q -- "--- PASS: $prefix" "$RUNNER_TEMP/out" || { echo "::error::no $prefix test ran" >&2; exit 1; }
+          done
   docs:
     runs-on: ubuntu-latest
     steps:
