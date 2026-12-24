@@ -304,7 +304,7 @@ Optional:
 Optional:
 
 - `persist` (String) When writes to the root filesystem are kept: "never" (Fly's default) resets it on every start, "restart" keeps it across stops and restarts and resets it on an update, "always" also keeps it across updates.
-- `size_gb` (Number) Size of the root filesystem in GB. Fly caps it at 50, and uses its own default when unset.
+- `size_gb` (Number) Size of the root filesystem in GB. Fly caps it at 50, and uses its own default when unset. A new size takes effect only when the filesystem is remade, which an update to `persist = "always"` never does: to resize an existing machine, first apply the size with "restart", which empties the disk, then switch to "always".
 
 
 <a id="nestedblock--service"></a>

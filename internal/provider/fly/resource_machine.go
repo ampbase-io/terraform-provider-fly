@@ -699,7 +699,7 @@ func (r *machineResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Description: "The machine's root filesystem: its size, and whether what is written to it outlives a restart or an update. Fly marks this field as beta and may remove it. The provider does not read it back, so a machine whose setting Fly ignored shows no drift. A machine that is replaced starts with an empty root filesystem whatever `persist` says, so keep nothing here that cannot be rebuilt.",
 				Attributes: map[string]schema.Attribute{
 					"size_gb": schema.Int64Attribute{
-						Description: "Size of the root filesystem in GB. Fly caps it at 50, and uses its own default when unset.",
+						Description: "Size of the root filesystem in GB. Fly caps it at 50, and uses its own default when unset. A new size takes effect only when the filesystem is remade, which an update to `persist = \"always\"` never does: to resize an existing machine, first apply the size with \"restart\", which empties the disk, then switch to \"always\".",
 						Optional:    true,
 						Validators: []validator.Int64{
 							int64validator.AtLeast(1),
