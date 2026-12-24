@@ -90,6 +90,7 @@ Avoid `create_before_destroy` on a machine with mounts: Fly forbids two machines
 - `name` (String) Machine name. Used for idempotent creation. Immutable after create: Fly's Machines API accepts a `name` field in UpdateMachine but silently ignores it, so a post-create config change to `name` is absorbed with a warning rather than planned — importing a flyctl-deployed machine (auto-generated `weathered-frog-7982`) into a resource declaring `web-1` keeps the live name in state instead of forcing destroy+recreate. To genuinely rename, taint and recreate the machine.
 - `region` (String) Fly.io region (e.g. "iad", "ord").
 - `restart` (Block, Optional) Machine restart policy. Defaults to Fly's default ("on-failure" with 10 max retries) when unset. (see [below for nested schema](#nestedblock--restart))
+- `rootfs` (Block, Optional) The machine's root filesystem: its size, and whether what is written to it outlives a restart or an update. Fly marks this field as beta and may remove it. The provider does not read it back, so a machine whose setting Fly ignored shows no drift. A machine that is replaced starts with an empty root filesystem whatever `persist` says, so keep nothing here that cannot be rebuilt. (see [below for nested schema](#nestedblock--rootfs))
 - `service` (Block List) Fly proxy service configuration. Required for Flycast routing. (see [below for nested schema](#nestedblock--service))
 - `stop_config` (Block, Optional) How Fly stops the machine: the signal its process receives and how long Fly waits for it to exit before a hard kill. Fly's defaults are SIGINT and 5 seconds (fly.toml's `kill_signal` and `kill_timeout`), and Fly treats both as best-effort. A process that finishes work on a stop, such as a CI agent completing its job, needs SIGTERM and a longer timeout here. (see [below for nested schema](#nestedblock--stop_config))
 
@@ -295,6 +296,15 @@ Optional:
 
 - `max_retries` (Number) Maximum restart attempts when policy is "on-failure". Ignored for other policies.
 - `policy` (String) Restart policy: "no", "always", "on-failure", or "spot-price".
+
+
+<a id="nestedblock--rootfs"></a>
+### Nested Schema for `rootfs`
+
+Optional:
+
+- `persist` (String) When writes to the root filesystem are kept: "never" (Fly's default) resets it on every start, "restart" keeps it across stops and restarts and resets it on an update, "always" also keeps it across updates.
+- `size_gb` (Number) Size of the root filesystem in GB. Fly caps it at 50, and uses its own default when unset.
 
 
 <a id="nestedblock--service"></a>

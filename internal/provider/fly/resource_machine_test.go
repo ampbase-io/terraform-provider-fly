@@ -658,6 +658,37 @@ func TestBuildCreateMachineInput_MountsAndRestart(t *testing.T) {
 	}
 }
 
+// TestBuildMachineConfig_Rootfs holds the rootfs block to both paths, and an
+// absent or empty one to sending nothing. The update path is the one that
+// matters most: an update that left the field out would reset the disk the
+// block exists to keep.
+func TestBuildMachineConfig_Rootfs(t *testing.T) {
+	t.Parallel()
+	plan := &machineResourceModel{
+		Image:  types.StringValue("img:latest"),
+		Rootfs: &rootfsModel{SizeGB: types.Int64Value(20), Persist: types.StringValue("always")},
+	}
+	for name, got := range map[string]*machines.FlyMachineRootfs{
+		"create": buildCreateMachineInput(plan).Config.Rootfs,
+		"update": buildUpdateMachineInput(plan).Config.Rootfs,
+	} {
+		if got == nil || got.SizeGb == nil || got.Persist == nil {
+			t.Errorf("%s: rootfs = %+v, want both fields set", name, got)
+			continue
+		}
+		if *got.SizeGb != 20 || *got.Persist != machines.FlyMachineRootfsPersistAlways {
+			t.Errorf("%s: rootfs = %d GB, persist %q, want 20 GB, always", name, *got.SizeGb, *got.Persist)
+		}
+	}
+
+	for name, block := range map[string]*rootfsModel{"no block": nil, "empty block": {}} {
+		plan.Rootfs = block
+		if got := buildUpdateMachineInput(plan).Config.Rootfs; got != nil {
+			t.Errorf("%s: sent %+v, want nothing", name, got)
+		}
+	}
+}
+
 // TestBuildMachineConfig_StopConfig locks in that the stop_config block
 // reaches FlyMachineConfig.StopConfig on both the create and the update
 // path, and that an absent block sends nothing, leaving Fly's defaults

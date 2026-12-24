@@ -13,7 +13,7 @@ transient API failures are retried on a bounded schedule.
 | Resource | Manages |
 |---|---|
 | `fly_app` | An app, optionally on its own private network |
-| `fly_machine` | A machine: guest size, env, services and checks, files, mounts, restart policy, sidecar containers, metrics |
+| `fly_machine` | A machine: guest size, env, services and checks, files, mounts, root filesystem, restart policy, sidecar containers, metrics |
 | `fly_ip` | Flycast (`private_v6`) and public (`shared_v4`, `public_v4`, `public_v6`) addresses |
 | `fly_secret` | An app secret, write-only with a rotation trigger |
 | `fly_volume` | A volume, with in-place extend and host-migration recovery |
