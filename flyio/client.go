@@ -1672,6 +1672,21 @@ func (c *Client) GetCertificate(ctx context.Context, appName, hostname string) (
 	return &info, nil
 }
 
+// CertificatesReadable is nil when the client's token can list the app's
+// certificates. A nil, nil from GetCertificate says a certificate is gone only
+// beside it: Fly answers 404 for every certificate to a token it refuses.
+func (c *Client) CertificatesReadable(ctx context.Context, appName string) error {
+	resp, err := c.gen.AppCertificatesList(ctx, appName, &machines.AppCertificatesListParams{Limit: new(1)})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return responseError(resp)
+	}
+	return nil
+}
+
 // CheckCertificate triggers Fly to re-validate DNS for the cert. Useful
 // after the DNS records resolve, to bump the cert out of "awaiting
 // configuration" before the natural retry interval. The response is the

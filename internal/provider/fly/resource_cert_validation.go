@@ -210,6 +210,11 @@ func (r *certValidationResource) Read(ctx context.Context, req resource.ReadRequ
 		return
 	}
 	if info == nil {
+		gone, err := certGone(ctx, r.pd.client, app)
+		if !gone {
+			resp.Diagnostics.AddError("Read Cert Error", err.Error())
+			return
+		}
 		resp.State.RemoveResource(ctx)
 		return
 	}

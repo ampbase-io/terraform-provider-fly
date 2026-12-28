@@ -1,7 +1,6 @@
 package fly
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -55,28 +54,35 @@ func TestRead_OnlyAMissingAppDropsWhatIsUnderIt(t *testing.T) {
 					}
 				}))
 				t.Cleanup(srv.Close)
-				client, err := flyio.New("org", flyio.WithToken("t"), flyio.WithBaseURL(srv.URL))
-				if err != nil {
-					t.Fatalf("client: %v", err)
-				}
-
-				r := kind.resource(&providerData{client: client, orgSlug: "org"})
-				var schema resource.SchemaResponse
-				r.Schema(context.Background(), resource.SchemaRequest{}, &schema)
-				state := tfsdk.State{Schema: schema.Schema}
-				if diags := state.Set(context.Background(), kind.state); diags.HasError() {
-					t.Fatalf("build state: %v", diags)
-				}
-				resp := &resource.ReadResponse{State: state}
-				r.Read(context.Background(), resource.ReadRequest{State: state}, resp)
-
-				if got := resp.State.Raw.IsNull(); got != tc.dropped {
-					t.Errorf("dropped from state = %v, want %v", got, tc.dropped)
-				}
-				if got := resp.Diagnostics.HasError(); got == tc.dropped {
-					t.Errorf("errored = %v with dropped = %v; a refresh that keeps it must say why: %v", got, tc.dropped, resp.Diagnostics)
-				}
+				expectRefresh(t, srv.URL, kind.resource, kind.state, tc.dropped)
 			})
 		}
+	}
+}
+
+// expectRefresh reads state through a resource whose client talks to url, and
+// holds the outcome to one of two: dropped from state without an error, or kept
+// with one.
+func expectRefresh(t *testing.T, url string, of func(*providerData) resource.Resource, model any, dropped bool) {
+	t.Helper()
+	client, err := flyio.New("org", flyio.WithToken("t"), flyio.WithBaseURL(url))
+	if err != nil {
+		t.Fatalf("client: %v", err)
+	}
+	r := of(&providerData{client: client, orgSlug: "org"})
+	var schema resource.SchemaResponse
+	r.Schema(t.Context(), resource.SchemaRequest{}, &schema)
+	state := tfsdk.State{Schema: schema.Schema}
+	if diags := state.Set(t.Context(), model); diags.HasError() {
+		t.Fatalf("build state: %v", diags)
+	}
+	resp := &resource.ReadResponse{State: state}
+	r.Read(t.Context(), resource.ReadRequest{State: state}, resp)
+
+	if got := resp.State.Raw.IsNull(); got != dropped {
+		t.Errorf("dropped from state = %v, want %v", got, dropped)
+	}
+	if got := resp.Diagnostics.HasError(); got == dropped {
+		t.Errorf("errored = %v with dropped = %v; a refresh that keeps it must say why: %v", got, dropped, resp.Diagnostics)
 	}
 }
