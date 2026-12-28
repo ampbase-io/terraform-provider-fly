@@ -28,3 +28,19 @@ func appGone(ctx context.Context, client *flyio.Client, app string, readErr erro
 	}
 	return true, nil
 }
+
+// confirmCertGone returns nil when a certificate that GetCertificate did not
+// find is really gone: the app's certificates can be listed, so the 404 was
+// about this one, or the app is gone too. Otherwise its error is the one to
+// report.
+//
+// The 404 alone is not enough. Fly answers an expired token with 404 "app not
+// found" for the certificate of a live app, and dropping it from state on that
+// plans a second one.
+func confirmCertGone(ctx context.Context, client *flyio.Client, app string) error {
+	if err := client.CertificatesReadable(ctx, app); err != nil {
+		_, err = appGone(ctx, client, app, err)
+		return err
+	}
+	return nil
+}
