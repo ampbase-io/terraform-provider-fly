@@ -241,6 +241,11 @@ func (r *secretResource) Read(ctx context.Context, req resource.ReadRequest, res
 
 	secrets, err := r.pd.client.ListSecrets(ctx, state.App.ValueString())
 	if err != nil {
+		gone, err := appGone(ctx, r.pd.client, state.App.ValueString(), err)
+		if gone {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		resp.Diagnostics.AddError("List Secrets Error", err.Error())
 		return
 	}

@@ -196,6 +196,11 @@ func (r *ipResource) Read(ctx context.Context, req resource.ReadRequest, resp *r
 
 	ips, err := client.ListIPAssignments(ctx, state.App.ValueString())
 	if err != nil {
+		gone, err := appGone(ctx, client, state.App.ValueString(), err)
+		if gone {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		resp.Diagnostics.AddError("List IPs Error", err.Error())
 		return
 	}
